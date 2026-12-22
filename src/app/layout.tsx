@@ -27,11 +27,9 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "درمانگر" }],
   applicationName: "درمانگر",
-  verification: {
-    other: {
-      enamad: "47115216",
-    },
-  },
+  other: {
+  enamad: "47115216",
+},
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

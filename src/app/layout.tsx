@@ -24,8 +24,11 @@ export const metadata: Metadata = {
 },
   manifest: "/manifest.json",
   other: {
-    enamad: "47115216",
+    verification: {
+  other: {
+    enamad: "۴۷۱۱۵۲۱۶",
   },
+},
   appleWebApp: {
     capable: true,
     title: "درمانگر",

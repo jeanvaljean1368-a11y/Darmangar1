@@ -1,3 +1,4 @@
+
 import type { Metadata, Viewport } from "next";
 import { Vazirmatn } from "next/font/google";
 import "./globals.css";
@@ -13,22 +14,25 @@ const vazirmatn = Vazirmatn({
 
 export const metadata: Metadata = {
   title: "درمانگر | پلتفرم خدمات سلامت ایران",
-  description: "اپلیکیشن درمانگر - درخواست و ارائه خدمات پرستاری، کمک‌پرستاری، ماساژ درمانی و فیزیوتراپی در سراسر ایران",
-  keywords: ["درمانگر", "پرستاری", "کمک پرستاری", "ماساژ درمانی", "فیزیوتراپی", "خدمات سلامت", "ایران"],
+  description:
+    "اپلیکیشن درمانگر - درخواست و ارائه خدمات پرستاری، کمک‌پرستاری، ماساژ درمانی و فیزیوتراپی در سراسر ایران",
+  keywords: [
+    "درمانگر",
+    "پرستاری",
+    "کمک پرستاری",
+    "ماساژ درمانی",
+    "فیزیوتراپی",
+    "خدمات سلامت",
+    "ایران",
+  ],
   authors: [{ name: "درمانگر" }],
   applicationName: "درمانگر",
   verification: {
-  other: {
-    enamad: "47115216",
+    other: {
+      enamad: "47115216",
+    },
   },
-},
   manifest: "/manifest.json",
-  other: {
-    verification: {
-  other: {
-    enamad: "۴۷۱۱۵۲۱۶",
-  },
-},
   appleWebApp: {
     capable: true,
     title: "درمانگر",
@@ -39,7 +43,9 @@ export const metadata: Metadata = {
       { url: "/darmanegar-logo.png", sizes: "192x192", type: "image/png" },
       { url: "/darmanegar-logo.png", sizes: "512x512", type: "image/png" },
     ],
-    apple: [{ url: "/darmanegar-logo.png", sizes: "180x180", type: "image/png" }],
+    apple: [
+      { url: "/darmanegar-logo.png", sizes: "180x180", type: "image/png" },
+    ],
   },
   formatDetection: {
     telephone: false,

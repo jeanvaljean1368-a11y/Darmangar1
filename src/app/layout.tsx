@@ -17,6 +17,11 @@ export const metadata: Metadata = {
   keywords: ["درمانگر", "پرستاری", "کمک پرستاری", "ماساژ درمانی", "فیزیوتراپی", "خدمات سلامت", "ایران"],
   authors: [{ name: "درمانگر" }],
   applicationName: "درمانگر",
+  verification: {
+  other: {
+    enamad: "47115216",
+  },
+},
   manifest: "/manifest.json",
   other: {
     enamad: "47115216",

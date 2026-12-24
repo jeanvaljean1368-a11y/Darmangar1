@@ -13,7 +13,7 @@ const vazirmatn = Vazirmatn({
 });
 
 export const metadata: Metadata = {
-  title: "۴۷۱۱۵۲۱۶",
+  title: "47115216",
   description:
     "اپلیکیشن درمانگر - درخواست و ارائه خدمات پرستاری، کمک‌پرستاری، ماساژ درمانی و فیزیوتراپی در سراسر ایران",
   keywords: [

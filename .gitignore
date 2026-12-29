@@ -75,3 +75,6 @@ skills/
 tests/
 examples/
 .neon
+
+# Local dev sqlite DB (demo data)
+db/

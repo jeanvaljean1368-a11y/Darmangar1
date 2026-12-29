@@ -27,6 +27,10 @@ model Provider {
   nationalId      String   @unique
   username        String   @unique
   password        String
+  // شماره موبایل ارائه‌دهنده — برای بازیابی رمز عبور
+  phone           String?  @unique
+  // اگر true باشد، کاربر با رمز موقت وارد شده و باید رمز جدید تعیین کند
+  mustChangePassword Boolean @default(false)
   profilePhoto    String?
   bio             String?  // معرفی کوتاه توسط ارائه‌دهنده
   // Service specialty
@@ -51,7 +55,7 @@ model Provider {
   walletBalance   Int      @default(0) // in Toman
   totalPaid       Int      @default(0) // in Toman
   totalEarnings   Int      @default(0) // درآمد کل از خدمات (مستقل از کارمزد)
-  servicesCompleted Int    @default(0) // تعداد خدمات انجام‌شده
+  servicesCompleted Int   @default(0) // تعداد خدمات انجام‌شده
   // Timestamps
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -298,8 +302,8 @@ model ChatMessage {
   attachmentUrl String?   // برای تصاویر
   latitude     Float?
   longitude    Float?
-  createdAt    DateTime @default(now())
-  readAt       DateTime?
+  createdAt   DateTime @default(now())
+  readAt      DateTime?
 
   chat        Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
 
@@ -386,6 +390,8 @@ enum ServiceType {
   WOUND_SPECIALIST // کارشناس زخم
   MASSAGE        // ماساژ درمانی
   PHYSIOTHERAPY  // فیزیوتراپی
+  MIDWIFERY      // مامایی
+  PHYSICIAN      // پزشکی
 }
 
 enum ProviderStatus {
@@ -410,6 +416,9 @@ enum DocumentType {
   WOUND_CERT         // مدرک کارشناس زخم
   MASSAGE_CERT       // مدرک مهارتی ماساژ
   PHYSIO_CERT        // مدرک فیزیوتراپی
+  MIDWIFERY_DEGREE   // مدرک کارشناسی مامایی
+  MIDWIFERY_CARD     // کارت نظام مامایی
+  MEDICAL_LICENSE    // پروانه پزشکی (نظام پزشکی)
   PROFILE_PHOTO      // عکس پروفایل
 }
 

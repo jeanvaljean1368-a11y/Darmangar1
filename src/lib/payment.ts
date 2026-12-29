@@ -60,6 +60,15 @@ export async function createPayment(params: {
     return { ok: false, paymentId: '', error: 'مبلغ باید حداقل ۱,۰۰۰ تومان باشد' }
   }
 
+  // گارد امنیتی محیط عملیاتی: در production با درگاه mock، پرداخت (و شارژ رایگان
+  // کیف پول) ساخته نشود. برای تست دستی، متغیر ALLOW_MOCK_PAYMENT=true را
+  // در Vercel تنظیم کنید. با اتصال واقعی زرین‌پال/آیدی‌پی این گارد خودکار غیرفعال می‌شود.
+  const mockActive = config.provider === 'mock' || (!config.merchantId && !config.apiKey)
+  if (process.env.NODE_ENV === 'production' && mockActive && process.env.ALLOW_MOCK_PAYMENT !== 'true') {
+    console.error('[payment] درگاه پرداخت در محیط عملیاتی روی mock تنظیم است — ایجاد پرداخت رد شد')
+    return { ok: false, paymentId: '', error: 'درگاه پرداخت هنوز فعال نشده است؛ لطفاً بعداً تلاش کنید' }
+  }
+
   // Create pending payment record
   const payment = await db.payment.create({
     data: {

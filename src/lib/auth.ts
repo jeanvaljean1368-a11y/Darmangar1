@@ -2,7 +2,7 @@
 
 import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
-import { JWT_SECRET, JWT_EXPIRES_IN, DEFAULT_ADMIN } from './constants'
+import { getJwtSecret, JWT_EXPIRES_IN, DEFAULT_ADMIN_USERNAME } from './constants'
 import { db } from './db'
 
 export interface ProviderTokenPayload {
@@ -30,18 +30,18 @@ export async function comparePassword(password: string, hash: string): Promise<b
 
 // Generate JWT for provider
 export function signProviderToken(payload: ProviderTokenPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN })
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: JWT_EXPIRES_IN })
 }
 
 // Generate JWT for admin
 export function signAdminToken(payload: AdminTokenPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN })
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: JWT_EXPIRES_IN })
 }
 
 // Verify token
 export function verifyToken(token: string): ProviderTokenPayload | AdminTokenPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as ProviderTokenPayload | AdminTokenPayload
+    return jwt.verify(token, getJwtSecret()) as ProviderTokenPayload | AdminTokenPayload
   } catch {
     return null
   }
@@ -94,16 +94,36 @@ export async function getAdminFromRequest(request: Request): Promise<{ id: strin
 }
 
 // Ensure default admin exists
+// رمز ادمین پیش‌فرض هرگز در کد نیست: یا از متغیر محیطی DEFAULT_ADMIN_PASSWORD
+// خوانده می‌شود، یا (فقط در محیط توسعه) رمز ثابت توسعه‌ای. در production بدون
+// متغیر محیطی، ادمین ساخته نمی‌شود تا رمز حدس‌زدنی ساخته نشود.
 export async function ensureDefaultAdmin(): Promise<void> {
-  const existing = await db.admin.findFirst()
-  if (!existing) {
-    const hashed = await hashPassword(DEFAULT_ADMIN.password)
+  try {
+    const existing = await db.admin.findFirst()
+    if (existing) return
+
+    const envPassword = process.env.DEFAULT_ADMIN_PASSWORD
+    let password: string
+    if (envPassword && envPassword.length >= 8) {
+      password = envPassword
+    } else if (process.env.NODE_ENV === 'production') {
+      console.error(
+        '[security] ساخت ادمین پیش‌فرض انجام نشد: متغیر DEFAULT_ADMIN_PASSWORD در Vercel تنظیم نشده است (حداقل ۸ کاراکتر). آن را تنظیم کنید و دوباره تلاش کنید.'
+      )
+      return
+    } else {
+      password = 'dev-admin-12345' // فقط محیط توسعه
+    }
+
+    const hashed = await hashPassword(password)
     await db.admin.create({
       data: {
-        username: DEFAULT_ADMIN.username,
+        username: DEFAULT_ADMIN_USERNAME,
         password: hashed,
       },
     })
-    console.log('Default admin created:', DEFAULT_ADMIN.username)
+    console.log('Default admin created:', DEFAULT_ADMIN_USERNAME)
+  } catch (e) {
+    console.error('ensureDefaultAdmin error:', e)
   }
 }

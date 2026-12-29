@@ -9,6 +9,7 @@ import { db } from '@/lib/db'
 import { hashPassword } from '@/lib/auth'
 import { ok, bad, isValidPhone, isValidNationalId, toEnglishDigits } from '@/lib/http'
 import { sendSMS, getSMSConfig } from '@/lib/sms'
+import { rateLimit, getClientIp } from '@/lib/rate-limit'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -29,6 +30,14 @@ export async function POST(request: NextRequest) {
     }
     if (!nationalId || !isValidNationalId(nationalId)) {
       return bad('کد ملی معتبر نیست (۱۰ رقم)')
+    }
+
+    // محدودیت نرخ: هر شماره ۳ بار در ساعت + هر IP حداکثر ۱۰ بار در ساعت
+    const rlPhone = rateLimit({ key: `forgot-phone:${phone}`, limit: 3, windowMs: 60 * 60 * 1000 })
+    const rlIp = rateLimit({ key: `forgot-ip:${getClientIp(request)}`, limit: 10, windowMs: 60 * 60 * 1000 })
+    if (!rlPhone.ok || !rlIp.ok) {
+      const wait = Math.max(rlPhone.retryAfterSec, rlIp.retryAfterSec)
+      return bad(`درخواست‌های بازیابی رمز بیش از حد مجاز است؛ حدود ${Math.max(1, Math.ceil(wait / 60))} دقیقه دیگر تلاش کنید`, 429)
     }
 
     // یافتن ارائه‌دهنده‌ای که «هم شماره موبایل و هم کد ملی»اش با ورودی مطابقت داشته باشد
@@ -68,13 +77,15 @@ export async function POST(request: NextRequest) {
 
     const smsConfig = getSMSConfig()
     const smsIsMock = smsConfig.provider === 'mock'
+    // رمز موقت فقط در محیط توسعه (نه هر دیپلوی Vercel) برگردانده می‌شود —
+    // در production هرگز در پاسخ API قرار نمی‌گیرد تا حساب کاربری قابل سرقت نباشد
+    const canRevealTemp = smsIsMock && process.env.NODE_ENV !== 'production'
 
     return ok({
       ok: true,
       message: 'تطبیق انجام شد؛ رمز موقت برای شماره موبایل شما پیامک شد. با آن وارد شوید و بلافاصله رمز جدید تعیین کنید.',
       smsSent: sms.ok,
-      // در حالت آزمایشی (پیامک mock) رمز موقت برگردانده می‌شود تا قابل تست باشد
-      ...(smsIsMock ? { devTempPassword: tempPassword } : {}),
+      ...(canRevealTemp ? { devTempPassword: tempPassword } : {}),
     })
   } catch (e: any) {
     console.error('Forgot password error:', e)

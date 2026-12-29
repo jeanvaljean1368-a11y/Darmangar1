@@ -4,24 +4,33 @@
 
 import { db } from './db'
 
-const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || 'BDCozsZVmmwKbKwk459KaAkb9c6-kVroHFuJDkt0suMAMJCsXs9VwIEBIdrn9skj0AIOi0apDlQ5t1JQM7N3Brs'
-const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '6Fbapo9sWDTiPR9pKlnqGZ5MJXB53TiqRCDvFH-aHGg'
-
+// کلیدهای VAPID فقط از متغیرهای محیطی خوانده می‌شوند (بدون مقدار پیش‌فرض در کد).
+// مقدار قبلی که در کد بود به دلیل عمومی بودن مخزن، لو رفته بود و باید در Vercel
+// با جفت‌کلید جدید جایگزین شود (npx web-push generate-vapid-keys).
 export function getVapidPublicKey(): string {
-  return VAPID_PUBLIC_KEY
+  const key = process.env.VAPID_PUBLIC_KEY
+  if (!key) {
+    throw new Error('VAPID_PUBLIC_KEY در متغیرهای محیطی تنظیم نشده است')
+  }
+  return key
 }
 
 // Lazy load web-push only when needed (sending notifications)
-let webpushConfigured = false
+let webpushModule: any = null
 async function ensureWebPush() {
-  if (webpushConfigured) return
+  if (webpushModule) return webpushModule
+  const publicKey = process.env.VAPID_PUBLIC_KEY
+  const privateKey = process.env.VAPID_PRIVATE_KEY
+  if (!publicKey || !privateKey) {
+    throw new Error('کلیدهای VAPID در متغیرهای محیطی تنظیم نشده‌اند')
+  }
   const webpush = await import('web-push')
   webpush.setVapidDetails(
     'mailto:admin@darmanegar.ir',
-    VAPID_PUBLIC_KEY,
-    VAPID_PRIVATE_KEY
+    publicKey,
+    privateKey
   )
-  webpushConfigured = true
+  webpushModule = webpush
   return webpush
 }
 

@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 import { comparePassword, signProviderToken } from '@/lib/auth'
 import { ok, bad, setCookieHeader } from '@/lib/http'
+import { rateLimit, getClientIp } from '@/lib/rate-limit'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -11,6 +12,16 @@ export async function POST(request: NextRequest) {
   try {
     const { username, password } = await request.json()
     if (!username || !password) return bad('نام کاربری و رمز عبور الزامی است')
+
+    // محدودیت تلاش ورود: حداکثر ۸ تلاش در ۱۵ دقیقه برای هر IP + نام کاربری
+    const rl = rateLimit({
+      key: `provider-login:${getClientIp(request)}:${String(username).trim().toLowerCase()}`,
+      limit: 8,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!rl.ok) {
+      return bad(`تلاش‌های ورود بیش از حد مجاز است؛ حدود ${Math.max(1, Math.ceil(rl.retryAfterSec / 60))} دقیقه دیگر تلاش کنید`, 429)
+    }
 
     const provider = await db.provider.findUnique({
       where: { username: username.trim().toLowerCase() },
@@ -34,6 +45,8 @@ export async function POST(request: NextRequest) {
         username: provider.username,
         firstName: provider.firstName,
         lastName: provider.lastName,
+        phone: provider.phone,
+        mustChangePassword: provider.mustChangePassword,
         serviceType: provider.serviceType,
         status: provider.status,
         rejectionReason: provider.rejectionReason,

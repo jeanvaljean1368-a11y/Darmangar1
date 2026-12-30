@@ -13,7 +13,7 @@ const vazirmatn = Vazirmatn({
 });
 
 export const metadata: Metadata = {
-  title: "47115216",
+  title: "درمانگر | پلتفرم خدمات سلامت ایران",
   description:
     "اپلیکیشن درمانگر - درخواست و ارائه خدمات پرستاری، کمک‌پرستاری، ماساژ درمانی، فیزیوتراپی، مامایی و پزشکی در سراسر ایران",
   keywords: [
@@ -29,9 +29,6 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "درمانگر" }],
   applicationName: "درمانگر",
-  other: {
-  enamad: "47115216",
-},
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

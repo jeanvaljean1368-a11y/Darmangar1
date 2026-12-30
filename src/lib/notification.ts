@@ -201,23 +201,8 @@ function safeParse(s: string): any {
   try { return JSON.parse(s) } catch { return null }
 }
 
-// رنگ و آیکون برای هر نوع نوتیفیکیشن (برای UI)
-export function getNotificationStyle(type: NotificationType): {
-  color: string
-  bgColor: string
-  icon: string
-} {
-  const styles: Record<NotificationType, { color: string; bgColor: string; icon: string }> = {
-    NEW_REQUEST: { color: 'text-primary', bgColor: 'bg-primary/10', icon: 'bell' },
-    REQUEST_SELECTED: { color: 'text-green-600', bgColor: 'bg-green-50', icon: 'check' },
-    REQUEST_EXPIRED: { color: 'text-muted-foreground', bgColor: 'bg-muted/50', icon: 'clock' },
-    SERVICE_COMPLETED: { color: 'text-green-600', bgColor: 'bg-green-50', icon: 'party' },
-    WALLET_LOW: { color: 'text-amber-600', bgColor: 'bg-amber-50', icon: 'wallet' },
-    WALLET_TOPUP: { color: 'text-green-600', bgColor: 'bg-green-50', icon: 'wallet' },
-    DOCUMENT_VERIFIED: { color: 'text-green-600', bgColor: 'bg-green-50', icon: 'check' },
-    DOCUMENT_REJECTED: { color: 'text-red-600', bgColor: 'bg-red-50', icon: 'x' },
-    NEW_RATING: { color: 'text-amber-500', bgColor: 'bg-amber-50', icon: 'star' },
-    GENERIC: { color: 'text-foreground', bgColor: 'bg-muted', icon: 'bell' },
-  }
-  return styles[type] || styles.GENERIC
-}
+// رنگ و آیکون برای هر نوع نوتیفیکیشن (UI):
+// از این فایل (سمت سرور) حذف شد — نسخه‌ی client-safe آن در
+// src/lib/notification-styles.ts است. نگه داشتن تابع UI در این فایل باعث
+// می‌شد کامپوننت‌های کلاینت به اشتباه از آن import کنند و PrismaClient
+// وارد باندل مرورگر شود (کرش کامل اپ).

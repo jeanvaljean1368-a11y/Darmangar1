@@ -9,7 +9,10 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Bell, Check, CheckCheck, Inbox } from 'lucide-react'
 import { toast } from 'sonner'
 import { motion, AnimatePresence } from 'framer-motion'
-import { getNotificationStyle } from '@/lib/notification'
+// توجه: فقط از notification-styles import شود (فایل client-safe).
+// import از '@/lib/notification' باعث ورود PrismaClient به باندل مرورگر
+// و کرش کامل اپ می‌شود.
+import { getNotificationStyle } from '@/lib/notification-styles'
 import type { NotificationType } from '@prisma/client'
 
 interface NotificationItem {

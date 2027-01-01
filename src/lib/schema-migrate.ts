@@ -14,7 +14,7 @@
 
 import { PrismaClient } from '@prisma/client'
 
-const MIGRATION_VERSION = '2026-12-28-massage-midwifery-physician-v1'
+const MIGRATION_VERSION = '2026-12-30-requester-accounts-v1'
 
 type Row = Record<string, unknown>
 
@@ -133,11 +133,22 @@ const NEW_COLUMNS: Record<string, Record<string, string>> = {
     phone: 'TEXT',
     mustChangePassword: 'BOOLEAN NOT NULL DEFAULT false',
   },
+  ServiceRequest: {
+    requesterId: 'TEXT',
+  },
+  Requester: {
+    resetOtpHash: 'TEXT',
+    resetOtpExpiresAt: 'TIMESTAMP(3)',
+    resetOtpAttempts: 'INTEGER NOT NULL DEFAULT 0',
+  },
 }
 
 // ---------- اجرای مهاجرت ----------
 
 export async function ensureSchema(raw: PrismaClient): Promise<void> {
+  // در محیط توسعه sqlite مهاجرت معنا ندارد — بی‌صدا رد می‌شود
+  if (process.env.DATABASE_URL?.startsWith('file:')) return
+
   // ۰) جدول پرچم مهاجرت
   await ddl(raw, `CREATE TABLE IF NOT EXISTS "_SchemaMigration" (
     "version" TEXT PRIMARY KEY,
@@ -215,10 +226,17 @@ export async function ensureSchema(raw: PrismaClient): Promise<void> {
       "id" TEXT NOT NULL, "providerId" TEXT NOT NULL, "dayOfWeek" INTEGER NOT NULL,
       "fromHour" INTEGER NOT NULL, "toHour" INTEGER NOT NULL, "isActive" BOOLEAN NOT NULL DEFAULT true,
       CONSTRAINT "WorkingHours_pkey" PRIMARY KEY ("id"))`,
+    // -- Requester (حساب کاربری درخواست‌کنندگان)
+    `CREATE TABLE IF NOT EXISTS "Requester" (
+      "id" TEXT NOT NULL, "firstName" TEXT NOT NULL, "lastName" TEXT NOT NULL,
+      "phone" TEXT NOT NULL, "nationalId" TEXT NOT NULL, "password" TEXT NOT NULL,
+      "resetOtpHash" TEXT, "resetOtpExpiresAt" TIMESTAMP(3), "resetOtpAttempts" INTEGER NOT NULL DEFAULT 0,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL,
+      CONSTRAINT "Requester_pkey" PRIMARY KEY ("id"))`,
     // -- ServiceRequest
     `CREATE TABLE IF NOT EXISTS "ServiceRequest" (
       "id" TEXT NOT NULL, "requesterName" TEXT NOT NULL, "requesterPhone" TEXT NOT NULL,
-      "serviceType" "ServiceType" NOT NULL, "province" TEXT NOT NULL, "city" TEXT NOT NULL,
+      "requesterId" TEXT, "serviceType" "ServiceType" NOT NULL, "province" TEXT NOT NULL, "city" TEXT NOT NULL,
       "region" TEXT, "neighborhood" TEXT, "address" TEXT, "description" TEXT NOT NULL,
       "isEmergency" BOOLEAN NOT NULL DEFAULT false, "latitude" DOUBLE PRECISION, "longitude" DOUBLE PRECISION,
       "status" "RequestStatus" NOT NULL DEFAULT 'ACTIVE',
@@ -305,7 +323,11 @@ export async function ensureSchema(raw: PrismaClient): Promise<void> {
     `CREATE INDEX IF NOT EXISTS "ProviderDocument_providerId_type_idx" ON "ProviderDocument"("providerId", "type")`,
     `CREATE INDEX IF NOT EXISTS "ProviderDocument_expiresAt_idx" ON "ProviderDocument"("expiresAt")`,
     `CREATE INDEX IF NOT EXISTS "WorkingHours_providerId_dayOfWeek_idx" ON "WorkingHours"("providerId", "dayOfWeek")`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "Requester_phone_key" ON "Requester"("phone")`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "Requester_nationalId_key" ON "Requester"("nationalId")`,
+    `CREATE INDEX IF NOT EXISTS "Requester_phone_idx" ON "Requester"("phone")`,
     `CREATE UNIQUE INDEX IF NOT EXISTS "ServiceRequest_requesterToken_key" ON "ServiceRequest"("requesterToken")`,
+    `CREATE INDEX IF NOT EXISTS "ServiceRequest_requesterId_idx" ON "ServiceRequest"("requesterId")`,
     `CREATE INDEX IF NOT EXISTS "ServiceRequest_province_city_serviceType_status_idx" ON "ServiceRequest"("province", "city", "serviceType", "status")`,
     `CREATE INDEX IF NOT EXISTS "ServiceRequest_status_idx" ON "ServiceRequest"("status")`,
     `CREATE INDEX IF NOT EXISTS "ServiceRequest_expiresAt_idx" ON "ServiceRequest"("expiresAt")`,
@@ -337,6 +359,7 @@ export async function ensureSchema(raw: PrismaClient): Promise<void> {
     `ALTER TABLE "ProviderDocument" ADD CONSTRAINT "ProviderDocument_providerId_fkey" FOREIGN KEY ("providerId") REFERENCES "Provider"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
     `ALTER TABLE "WorkingHours" ADD CONSTRAINT "WorkingHours_providerId_fkey" FOREIGN KEY ("providerId") REFERENCES "Provider"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
     `ALTER TABLE "ServiceRequest" ADD CONSTRAINT "ServiceRequest_selectedProviderId_fkey" FOREIGN KEY ("selectedProviderId") REFERENCES "Provider"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+    `ALTER TABLE "ServiceRequest" ADD CONSTRAINT "ServiceRequest_requesterId_fkey" FOREIGN KEY ("requesterId") REFERENCES "Requester"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
     `ALTER TABLE "ReceivedRequest" ADD CONSTRAINT "ReceivedRequest_requestId_fkey" FOREIGN KEY ("requestId") REFERENCES "ServiceRequest"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
     `ALTER TABLE "ReceivedRequest" ADD CONSTRAINT "ReceivedRequest_providerId_fkey" FOREIGN KEY ("providerId") REFERENCES "Provider"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
     `ALTER TABLE "Proposal" ADD CONSTRAINT "Proposal_requestId_fkey" FOREIGN KEY ("requestId") REFERENCES "ServiceRequest"("id") ON DELETE CASCADE ON UPDATE CASCADE`,

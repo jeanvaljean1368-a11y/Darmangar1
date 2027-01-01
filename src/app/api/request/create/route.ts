@@ -161,6 +161,9 @@ export async function POST(request: NextRequest) {
 
       // 2. Push notification (اعلان روی صفحه موبایل — حتی اگر اپ باز نیست)
       // متن: «شما از درمانگر یک درخواست دارید»
+      // منطق آنلاین/آفلاین: اعلان سیستمی فقط وقتی نمایش داده می‌شود که اپ روی
+      // دستگاه ارائه‌دهنده باز و فعال نباشد (در sw.js بررسی می‌شود)؛ اما برای
+      // درخواست اورژانسی اعلان همیشه نمایش داده می‌شود (alwaysShow).
       try {
         const { sendPushToProviders } = await import('@/lib/push')
         await sendPushToProviders(
@@ -170,6 +173,8 @@ export async function POST(request: NextRequest) {
             body: pushBody,
             tag: `request_${serviceRequest.id}`,
             url: '/',
+            // درخواست اورژانسی همیشه اعلان سیستمی می‌گیرد، حتی اگر اپ باز باشد
+            alwaysShow: isEmergency,
           }
         )
       } catch (e) {

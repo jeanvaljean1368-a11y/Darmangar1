@@ -25,7 +25,10 @@ async function ensureWebPush() {
     throw new Error('کلیدهای VAPID در متغیرهای محیطی تنظیم نشده‌اند')
   }
   const webpush = await import('web-push')
-  webpush.setVapidDetails('mailto:admin@darmanegar.ir', publicKey, privateKey)
+  // subject (موضوع) VAPID — با متغیر محیطی VAPID_SUBJECT قابل تنظیم است؛
+  // باید mailto: یا https: باشد (مطابق مشخصات Web Push).
+  const subject = process.env.VAPID_SUBJECT || 'mailto:admin@darmanegar.ir'
+  webpush.setVapidDetails(subject, publicKey, privateKey)
   webpushModule = webpush
   return webpush
 }

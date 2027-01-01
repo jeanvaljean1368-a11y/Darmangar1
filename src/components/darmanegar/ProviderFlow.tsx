@@ -625,6 +625,7 @@ function ProviderRegister({ onBack, onRegistered }: {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [nationalId, setNationalId] = useState('')
+  const [phone, setPhone] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -642,6 +643,8 @@ function ProviderRegister({ onBack, onRegistered }: {
   const handleSubmit = async () => {
     if (!firstName || !lastName) return toast.error('نام و نام خانوادگی الزامی است')
     if (!/^\d{10}$/.test(toEnglishDigits(nationalId))) return toast.error('کد ملی باید ۱۰ رقم باشد')
+    const phoneEn = toEnglishDigits(phone.trim())
+    if (!/^09\d{9}$/.test(phoneEn)) return toast.error('شماره موبایل معتبر نیست (مثال: 09121234567)')
     if (!username || username.length < 4) return toast.error('نام کاربری باید حداقل ۴ کاراکتر باشد')
     if (!password || password.length < 6) return toast.error('رمز عبور باید حداقل ۶ کاراکتر باشد')
     if (password !== confirmPassword) return toast.error('رمز عبور و تکرار آن یکسان نیستند')
@@ -662,6 +665,7 @@ function ProviderRegister({ onBack, onRegistered }: {
       formData.append('firstName', firstName)
       formData.append('lastName', lastName)
       formData.append('nationalId', toEnglishDigits(nationalId))
+      formData.append('phone', phoneEn)
       formData.append('username', username.toLowerCase())
       formData.append('password', password)
       formData.append('serviceType', serviceType)
@@ -756,6 +760,19 @@ function ProviderRegister({ onBack, onRegistered }: {
                 className="text-right"
                 maxLength={10}
               />
+            </div>
+            <div>
+              <Label>شماره موبایل</Label>
+              <Input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="۰۹۱۲۱۲۳۴۵۶۷"
+                inputMode="tel"
+                dir="ltr"
+                className="text-right"
+                maxLength={11}
+              />
+              <p className="text-xs text-muted-foreground mt-1">برای بازیابی رمز عبور استفاده می‌شود</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>

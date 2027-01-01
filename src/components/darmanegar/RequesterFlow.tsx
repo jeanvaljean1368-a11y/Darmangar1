@@ -1,5 +1,7 @@
 // درمانگر Requester Flow
-// Multi-step: select service → select province/city/region → request form → waiting (countdown + proposals) → chat
+// Multi-step: auth gate → select service → select province/city/region → request form → waiting (countdown + proposals) → chat
+// حساب کاربری: ثبت درخواست فقط با حساب؛ شماره موبایل همیشه از session خوانده می‌شود (غیرقابل جعل)
+// درخواست‌های من: فهرست درخواست‌های حساب با ایزولاسیون کامل (API سمت سرور)
 
 'use client'
 
@@ -7,6 +9,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { useViewStore } from '@/stores/useViewStore'
 import { Logo } from './Logo'
 import { ChatPanel } from './ChatPanel'
+import { RequesterAuth, type RequesterProfile } from './RequesterAuth'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -19,7 +22,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   ArrowRight, ArrowLeft, Syringe, Heart, Bandage, Hand, Activity,
   MapPin, Clock, User, Phone, CheckCircle2, MessageCircle, XCircle,
-  Loader2, RefreshCw, Home as HomeIcon, Info, Siren, BadgeCheck
+  Loader2, RefreshCw, Home as HomeIcon, Info, Siren, BadgeCheck,
+  LogOut, ListChecks, UserCircle, FilePlus2, Eye
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
@@ -28,7 +32,7 @@ import { LeafletMapPicker } from './LeafletMapPicker'
 import { getSocket } from '@/lib/ws-client'
 import type { ServiceType } from '@prisma/client'
 
-type Step = 'service' | 'location' | 'form' | 'waiting' | 'chat'
+type Step = 'service' | 'location' | 'form' | 'waiting' | 'chat' | 'my-requests'
 
 interface Proposal {
   id: string
@@ -65,6 +69,24 @@ interface RequestInfo {
   selectedProviderId?: string | null
 }
 
+interface MyRequestItem {
+  id: string
+  requesterToken: string
+  serviceType: ServiceType
+  province: string
+  city: string
+  neighborhood: string | null
+  description: string
+  isEmergency: boolean
+  status: string
+  createdAt: string
+  expiresAt: string
+  selectedProviderId: string | null
+  selectedProvider: { id: string; firstName: string; lastName: string; profilePhoto: string | null } | null
+  proposalCount: number
+  chatId: string | null
+}
+
 export function RequesterFlow() {
   const goHome = useViewStore((s) => s.goHome)
   const [step, setStep] = useState<Step>('service')
@@ -73,9 +95,12 @@ export function RequesterFlow() {
   const [city, setCity] = useState<string>('')
   const [region, setRegion] = useState<string>('') // محله
 
+  // حساب کاربری
+  const [requester, setRequester] = useState<RequesterProfile | null>(null)
+  const [authChecking, setAuthChecking] = useState(true)
+
   // Form fields
   const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
   const [description, setDescription] = useState('')
   const [isEmergency, setIsEmergency] = useState(false)
   const [latitude, setLatitude] = useState<number | null>(null)
@@ -84,6 +109,41 @@ export function RequesterFlow() {
   // Request state
   const [requestInfo, setRequestInfo] = useState<RequestInfo | null>(null)
   const [submitting, setSubmitting] = useState(false)
+
+  // درخواست‌های من
+  const [myRequests, setMyRequests] = useState<MyRequestItem[]>([])
+  const [myRequestsLoading, setMyRequestsLoading] = useState(false)
+
+  // ====== بررسی session حساب در بارگذاری ======
+  useEffect(() => {
+    let cancelled = false
+    const run = async () => {
+      try {
+        const res = await fetch('/api/requester/me', { credentials: 'include' })
+        if (res.ok) {
+          const data = await res.json()
+          if (!cancelled && data?.requester) {
+            setRequester(data.requester)
+          }
+        }
+      } catch {
+        // بدون حساب ادامه می‌دهیم — گیت احراز هویت نشان داده می‌شود
+      } finally {
+        if (!cancelled) setAuthChecking(false)
+      }
+    }
+    run()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // نام فرم را از حساب پیش‌پر کن
+  useEffect(() => {
+    if (requester && !name) {
+      setName(`${requester.firstName} ${requester.lastName}`.trim())
+    }
+  }, [requester]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Check for resume request on mount
   useEffect(() => {
@@ -125,6 +185,84 @@ export function RequesterFlow() {
     } catch {}
   }, [])
 
+  // ====== احراز هویت ======
+  const handleAuthed = (r: RequesterProfile) => {
+    setRequester(r)
+    setStep('service')
+  }
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/requester/logout', { method: 'POST', credentials: 'include' })
+    } catch {}
+    setRequester(null)
+    setMyRequests([])
+    setRequestInfo(null)
+    setStep('service')
+    toast.info('از حساب کاربری خارج شدید')
+  }
+
+  // ====== درخواست‌های من ======
+  const loadMyRequests = useCallback(async () => {
+    setMyRequestsLoading(true)
+    try {
+      const res = await fetch('/api/requester/requests', { credentials: 'include' })
+      const data = await res.json().catch(() => null)
+      if (res.ok && data?.requests) {
+        setMyRequests(data.requests)
+      } else {
+        toast.error(data?.error || 'خطا در دریافت درخواست‌های شما')
+      }
+    } catch {
+      toast.error('ارتباط با سرور برقرار نشد')
+    } finally {
+      setMyRequestsLoading(false)
+    }
+  }, [])
+
+  const openMyRequests = () => {
+    setStep('my-requests')
+    loadMyRequests()
+  }
+
+  /** بازکردن یک درخواست از فهرست «درخواست‌های من» برای پیگیری */
+  const openRequest = async (item: MyRequestItem) => {
+    try {
+      const res = await fetch(`/api/request/${item.id}?t=${encodeURIComponent(item.requesterToken)}`)
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.request) {
+        toast.error(data?.error || 'این درخواست قابل پیگیری نیست')
+        return
+      }
+      const now = new Date()
+      const remaining = data.request.status === 'ACTIVE'
+        ? Math.max(0, Math.floor((new Date(data.request.expiresAt).getTime() - now.getTime()) / 1000))
+        : 0
+      setRequestInfo({
+        id: data.request.id,
+        requesterToken: item.requesterToken,
+        serviceType: data.request.serviceType,
+        province: data.request.province,
+        city: data.request.city,
+        region: data.request.neighborhood || data.request.region,
+        description: data.request.description,
+        expiresAt: data.request.expiresAt,
+        status: data.request.status,
+        remainingSeconds: remaining,
+        proposals: data.request.proposals || [],
+        chatId: data.request.chatId,
+        selectedProviderId: data.request.selectedProviderId,
+      })
+      setServiceType(data.request.serviceType)
+      setProvince(data.request.province)
+      setCity(data.request.city)
+      setRegion(data.request.neighborhood || data.request.region || '')
+      setStep(data.request.chatId ? 'chat' : 'waiting')
+    } catch {
+      toast.error('ارتباط با سرور برقرار نشد')
+    }
+  }
+
   const handleSelectService = (s: ServiceType) => {
     setServiceType(s)
     setStep('location')
@@ -145,8 +283,6 @@ export function RequesterFlow() {
   const handleSubmitRequest = async () => {
     if (!serviceType || !province || !city) return
     if (!name.trim()) return toast.error('نام الزامی است')
-    if (!phone.trim()) return toast.error('شماره موبایل الزامی است')
-    if (!/^09\d{9}$/.test(toEnglishDigits(phone.trim()))) return toast.error('شماره موبایل معتبر نیست (مثال: 09121234567)')
     if (!description.trim() || description.trim().length < 5) return toast.error('لطفاً توضیحات کاملی از نیاز خود بنویسید')
 
     setSubmitting(true)
@@ -154,9 +290,9 @@ export function RequesterFlow() {
       const res = await fetch('/api/request/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           requesterName: name.trim(),
-          requesterPhone: toEnglishDigits(phone.trim()),
           serviceType,
           province,
           city,
@@ -365,6 +501,27 @@ export function RequesterFlow() {
   }
 
   // === Render ===
+
+  // ۱) در حال بررسی session
+  if (authChecking) {
+    return (
+      <div className="min-h-screen flex flex-col bg-gradient-to-b from-teal-50/30 to-background">
+        <main className="flex-1 max-w-md mx-auto w-full px-4 py-10 space-y-4">
+          <Skeleton className="h-10 w-2/3 mx-auto" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </main>
+      </div>
+    )
+  }
+
+  // ۲) گیت حساب کاربری — بدون حساب، درخواست ثبت نمی‌شود
+  if (!requester) {
+    return <RequesterAuth onAuthed={handleAuthed} />
+  }
+
+  // ۳) چت تمام‌صفحه
   if (step === 'chat' && requestInfo?.chatId) {
     return (
       <div className="h-screen">
@@ -377,16 +534,19 @@ export function RequesterFlow() {
     )
   }
 
+  const activeCount = myRequests.filter((r) => r.status === 'ACTIVE' || r.status === 'SELECTED').length
+
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-b from-teal-50/30 to-background">
       {/* Header */}
       <header className="px-4 py-3 border-b bg-white/80 backdrop-blur sticky top-0 z-10">
-        <div className="max-w-md mx-auto flex items-center gap-3">
+        <div className="max-w-md mx-auto flex items-center gap-2">
           <Button variant="ghost" size="icon" onClick={() => {
             if (step === 'service') goHome()
             else if (step === 'location') setStep('service')
             else if (step === 'form') setStep('location')
             else if (step === 'waiting') handleCancel()
+            else if (step === 'my-requests') setStep('service')
           }}>
             <ArrowRight className="w-5 h-5" />
           </Button>
@@ -396,18 +556,57 @@ export function RequesterFlow() {
           </div>
           <Logo size={32} />
         </div>
-        {/* Progress bar */}
-        <div className="max-w-md mx-auto mt-3 flex gap-1">
-          {['service', 'location', 'form', 'waiting'].map((s) => (
-            <div
-              key={s}
-              className={`h-1 flex-1 rounded-full ${step === s ? 'bg-primary' :
-                ['service', 'location', 'form', 'waiting'].indexOf(step) > ['service', 'location', 'form', 'waiting'].indexOf(s as Step)
-                  ? 'bg-primary/60' : 'bg-muted'
-              }`}
-            />
-          ))}
+        {/* Account bar — حساب کاربری، درخواست‌های من، خروج */}
+        <div className="max-w-md mx-auto mt-2 flex items-center gap-2">
+          <div className="flex-1 min-w-0 flex items-center gap-2 bg-primary/5 border border-primary/15 rounded-lg px-2.5 py-1.5">
+            <UserCircle className="w-4 h-4 text-primary shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold truncate">{requester.firstName} {requester.lastName}</div>
+              <div className="text-[10px] text-muted-foreground flex items-center gap-1">
+                <Phone className="w-2.5 h-2.5" />
+                <span dir="ltr">{requester.phone}</span>
+              </div>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={openMyRequests}
+            className="shrink-0 h-9 relative"
+          >
+            <ListChecks className="w-4 h-4 ml-1" />
+            درخواست‌های من
+            {activeCount > 0 && (
+              <Badge className="absolute -top-1.5 -left-1.5 h-4 min-w-4 px-1 text-[10px] bg-red-500 text-white">
+                {activeCount.toLocaleString('fa-IR')}
+              </Badge>
+            )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleLogout}
+            aria-label="خروج از حساب"
+            title="خروج از حساب"
+            className="shrink-0 text-muted-foreground hover:text-destructive"
+          >
+            <LogOut className="w-5 h-5" />
+          </Button>
         </div>
+        {/* Progress bar */}
+        {step !== 'my-requests' && (
+          <div className="max-w-md mx-auto mt-3 flex gap-1">
+            {['service', 'location', 'form', 'waiting'].map((s) => (
+              <div
+                key={s}
+                className={`h-1 flex-1 rounded-full ${step === s ? 'bg-primary' :
+                  ['service', 'location', 'form', 'waiting'].indexOf(step as string) > ['service', 'location', 'form', 'waiting'].indexOf(s as string)
+                    ? 'bg-primary/60' : 'bg-muted'
+                }`}
+              />
+            ))}
+          </div>
+        )}
       </header>
 
       <main className="flex-1 max-w-md mx-auto w-full px-4 py-6">
@@ -429,6 +628,52 @@ export function RequesterFlow() {
                   ))}
                 </CardContent>
               </Card>
+            </motion.div>
+          )}
+
+          {step === 'my-requests' && (
+            <motion.div
+              key="my-requests"
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 20 }}
+              className="space-y-4"
+            >
+              <Card className="border-primary/20">
+                <CardHeader>
+                  <CardTitle className="text-center flex items-center justify-center gap-2">
+                    <ListChecks className="w-5 h-5 text-primary" />
+                    درخواست‌های من
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Button onClick={() => setStep('service')} className="w-full bg-teal-gradient">
+                    <FilePlus2 className="w-4 h-4 ml-1" />
+                    ثبت درخواست جدید
+                  </Button>
+                </CardContent>
+              </Card>
+
+              {myRequestsLoading ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-24 w-full" />
+                  <Skeleton className="h-24 w-full" />
+                </div>
+              ) : myRequests.length === 0 ? (
+                <Card className="border-dashed">
+                  <CardContent className="pt-6 text-center text-muted-foreground">
+                    <ListChecks className="w-10 h-10 mx-auto mb-2 text-muted-foreground/50" />
+                    هنوز درخواستی ثبت نکرده‌اید.
+                    <div className="text-xs mt-1">اولین درخواست خود را با دکمه‌ی بالا ثبت کنید.</div>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="space-y-3">
+                  {myRequests.map((r) => (
+                    <RequestHistoryCard key={r.id} item={r} onOpen={() => openRequest(r)} />
+                  ))}
+                </div>
+              )}
             </motion.div>
           )}
 
@@ -508,17 +753,10 @@ export function RequesterFlow() {
                   <div>
                     <Label>نام و نام خانوادگی</Label>
                     <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="مثلاً: علی محمدی" />
-                  </div>
-                  <div>
-                    <Label>شماره موبایل</Label>
-                    <Input
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="09121234567"
-                      inputMode="numeric"
-                      dir="ltr"
-                      className="text-right"
-                    />
+                    <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
+                      <User className="w-3 h-3" />
+                      شماره موبایل شما (<span dir="ltr">{requester.phone}</span>) به‌صورت خودکار از حساب کاربری‌تان ثبت می‌شود.
+                    </p>
                   </div>
                   <div>
                     <Label>توضیحات نیاز</Label>
@@ -607,6 +845,7 @@ export function RequesterFlow() {
                 onSelectProvider={handleSelectProvider}
                 onCancel={handleCancel}
                 onResend={handleResend}
+                onMyRequests={openMyRequests}
               />
             </motion.div>
           )}
@@ -625,6 +864,7 @@ function StepTitle({ step }: { step: Step }) {
     form: 'تکمیل درخواست',
     waiting: 'در انتظار پیشنهادها',
     chat: 'چت با ارائه‌دهنده',
+    'my-requests': 'درخواست‌های من',
   }
   return <div className="font-bold">{titles[step]}</div>
 }
@@ -676,11 +916,74 @@ function ServiceSummary({ serviceType, province, city, region }: {
   )
 }
 
-function WaitingView({ requestInfo, onSelectProvider, onCancel, onResend }: {
+const STATUS_LABELS: Record<string, string> = {
+  ACTIVE: 'در انتظار پیشنهاد',
+  SELECTED: 'ارائه‌دهنده انتخاب شد',
+  COMPLETED: 'تکمیل شده',
+  EXPIRED: 'منقضی شده',
+  CANCELLED: 'لغو شده',
+}
+
+function statusBadgeClass(status: string): string {
+  switch (status) {
+    case 'ACTIVE': return 'bg-teal-100 text-teal-800 border-teal-200'
+    case 'SELECTED': return 'bg-blue-100 text-blue-800 border-blue-200'
+    case 'COMPLETED': return 'bg-green-100 text-green-800 border-green-200'
+    case 'EXPIRED': return 'bg-amber-100 text-amber-800 border-amber-200'
+    case 'CANCELLED': return 'bg-gray-100 text-gray-600 border-gray-200'
+    default: return 'bg-muted text-muted-foreground'
+  }
+}
+
+function RequestHistoryCard({ item, onOpen }: { item: MyRequestItem; onOpen: () => void }) {
+  const s = SERVICE_TYPES.find((x) => x.value === item.serviceType)
+  const isActive = item.status === 'ACTIVE' || item.status === 'SELECTED'
+  const date = new Date(item.createdAt)
+  const dateText = `${date.toLocaleDateString('fa-IR')} ${date.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })}`
+  return (
+    <Card className={`border ${isActive ? 'border-primary/30' : 'border-muted'}`}>
+      <CardContent className="p-4 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-bold text-sm">{s?.label || item.serviceType}</div>
+          <Badge variant="outline" className={`text-[10px] ${statusBadgeClass(item.status)}`}>
+            {STATUS_LABELS[item.status] || item.status}
+          </Badge>
+        </div>
+        <div className="text-xs text-muted-foreground flex items-center gap-1">
+          <MapPin className="w-3 h-3" />
+          {item.province} - {item.city}{item.neighborhood && ` - محله ${item.neighborhood}`}
+        </div>
+        <div className="text-xs text-muted-foreground line-clamp-2">{item.description}</div>
+        <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+          <span>{dateText}</span>
+          <span className="flex items-center gap-1">
+            <MessageCircle className="w-3 h-3" />
+            {item.proposalCount.toLocaleString('fa-IR')} پیشنهاد
+          </span>
+        </div>
+        {item.selectedProvider && (
+          <div className="text-xs bg-primary/5 rounded p-2 flex items-center gap-2">
+            <BadgeCheck className="w-3.5 h-3.5 text-primary shrink-0" />
+            ارائه‌دهنده: {item.selectedProvider.firstName} {item.selectedProvider.lastName}
+          </div>
+        )}
+        {isActive && (
+          <Button onClick={onOpen} size="sm" variant="outline" className="w-full">
+            <Eye className="w-4 h-4 ml-1" />
+            مشاهده و ادامه
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function WaitingView({ requestInfo, onSelectProvider, onCancel, onResend, onMyRequests }: {
   requestInfo: RequestInfo
   onSelectProvider: (proposalId: string) => void
   onCancel: () => void
   onResend: () => void
+  onMyRequests: () => void
 }) {
   const isActive = requestInfo.status === 'ACTIVE'
   const isExpired = requestInfo.status === 'EXPIRED'
@@ -726,6 +1029,11 @@ function WaitingView({ requestInfo, onSelectProvider, onCancel, onResend }: {
           ) : null}
         </CardContent>
       </Card>
+
+      <Button variant="outline" onClick={onMyRequests} className="w-full">
+        <ListChecks className="w-4 h-4 ml-1" />
+        درخواست‌های من
+      </Button>
 
       {requestInfo.proposals.length > 0 && (
         <div>

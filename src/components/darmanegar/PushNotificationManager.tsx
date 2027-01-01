@@ -1,25 +1,33 @@
 // Push Notification Manager — فعال/غیرفعال‌سازی + تست اعلان‌های Push
+// از کتابخانه‌ی مشترک client-safe (push-client) استفاده می‌کند تا وضعیت واقعی
+// اشتراک (مرورگر + سرور) یکسان گزارش شود.
 
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Bell, BellOff, Loader2, CheckCircle2, AlertCircle, Send } from 'lucide-react'
+import { Bell, BellOff, Loader2, CheckCircle2, AlertCircle, Send, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  isPushSupported,
+  requestPermissionAndSubscribe,
+  subscribeDevice,
+  unsubscribeDevice,
+} from '@/lib/push-client'
+
+type PushStatus = 'checking' | 'active' | 'inactive' | 'error'
 
 export function PushNotificationManager({ providerId }: { providerId: string }) {
   const [supported, setSupported] = useState(false)
   const [permission, setPermission] = useState<NotificationPermission>('default')
-  const [subscribed, setSubscribed] = useState(false)
+  const [status, setStatus] = useState<PushStatus>('checking')
   const [loading, setLoading] = useState(false)
-  const [swReady, setSwReady] = useState(false)
+  const [serverWarning, setServerWarning] = useState<string | null>(null)
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-
-    // Check if push is supported
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    if (!isPushSupported()) {
       setSupported(false)
       return
     }
@@ -27,75 +35,48 @@ export function PushNotificationManager({ providerId }: { providerId: string }) 
     setSupported(true)
     setPermission(Notification.permission)
 
-    // Register service worker if not already
-    navigator.serviceWorker.register('/sw.js').then(async (registration) => {
-      setSwReady(true)
-      // Check if already subscribed
-      const existingSub = await registration.pushManager.getSubscription()
-      if (existingSub) {
-        setSubscribed(true)
+    let cancelled = false
+    const sync = async () => {
+      if (Notification.permission !== 'granted') {
+        setStatus('inactive')
+        return
       }
-    }).catch((err) => {
-      console.error('SW registration failed:', err)
-    })
-  }, [])
+      const result = await subscribeDevice()
+      if (cancelled) return
+      if (result.ok) {
+        setStatus('active')
+        setServerWarning(null)
+      } else {
+        setStatus('inactive')
+        setServerWarning(result.message)
+      }
+    }
+    sync()
+
+    return () => {
+      cancelled = true
+    }
+  }, [providerId])
 
   const handleSubscribe = async () => {
-    if (!swReady) {
-      toast.error('سرویس Worker هنوز آماده نیست. لطفاً صبر کنید.')
-      return
-    }
-
     setLoading(true)
     try {
-      // Request permission
-      const perm = await Notification.requestPermission()
-      setPermission(perm)
-
-      if (perm !== 'granted') {
+      const result = await requestPermissionAndSubscribe()
+      setPermission(Notification.permission)
+      if (result.ok) {
+        setStatus('active')
+        setServerWarning(null)
+        toast.success('اعلان‌های درمان‌گر با موفقیت فعال شد')
+        return
+      }
+      if (result.code === 'permission') {
+        setStatus('inactive')
         toast.error('اجازه‌ی اعلان داده نشد. لطفاً در تنظیمات مرورگر اجازه بدهید.')
-        setLoading(false)
         return
       }
-
-      // Get VAPID public key
-      const res = await fetch('/api/push/vapid-public-key')
-      const data = await res.json()
-      const publicKey = data.publicKey
-
-      if (!publicKey) {
-        toast.error('کلید VAPID یافت نشد')
-        setLoading(false)
-        return
-      }
-
-      // Convert VAPID key
-      const convertedKey = urlBase64ToUint8Array(publicKey)
-
-      // Subscribe
-      const registration = await navigator.serviceWorker.ready
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: convertedKey,
-      })
-
-      // Send subscription to server
-      const subJSON = subscription.toJSON()
-      await fetch('/api/push/subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          endpoint: subJSON.endpoint,
-          keys: subJSON.keys,
-        }),
-      })
-
-      setSubscribed(true)
-      toast.success('اعلان‌های Push فعال شد! از این به بعد درخواست‌های جدید رو روی صفحه می‌بینی.')
-    } catch (e: any) {
-      console.error('Push subscribe error:', e)
-      toast.error('خطا در فعال‌سازی اعلان: ' + (e.message || 'نامشخص'))
+      setStatus('inactive')
+      setServerWarning(result.message)
+      toast.error(result.message || 'خطا در فعال‌سازی اعلان')
     } finally {
       setLoading(false)
     }
@@ -104,22 +85,31 @@ export function PushNotificationManager({ providerId }: { providerId: string }) 
   const handleUnsubscribe = async () => {
     setLoading(true)
     try {
-      const registration = await navigator.serviceWorker.ready
-      const subscription = await registration.pushManager.getSubscription()
-
-      if (subscription) {
-        await subscription.unsubscribe()
-        await fetch('/api/push/unsubscribe', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ endpoint: subscription.endpoint }),
-        })
+      const result = await unsubscribeDevice()
+      if (result.ok) {
+        setStatus('inactive')
+        setServerWarning(null)
+        toast.info('اعلان‌های Push غیرفعال شد')
+      } else {
+        toast.error(result.message || 'خطا در غیرفعال‌سازی')
       }
+    } finally {
+      setLoading(false)
+    }
+  }
 
-      setSubscribed(false)
-      toast.info('اعلان‌های Push غیرفعال شد')
-    } catch (e) {
-      toast.error('خطا در غیرفعال‌سازی')
+  const handleRetry = async () => {
+    setLoading(true)
+    try {
+      const result = await subscribeDevice()
+      if (result.ok) {
+        setStatus('active')
+        setServerWarning(null)
+        toast.success('اشتراک اعلان با سرور همگام شد')
+      } else {
+        setServerWarning(result.message)
+        toast.error(result.message || 'خطا در همگام‌سازی اشتراک')
+      }
     } finally {
       setLoading(false)
     }
@@ -139,10 +129,10 @@ export function PushNotificationManager({ providerId }: { providerId: string }) 
   }
 
   return (
-    <Card className={`border-primary/20 ${subscribed ? 'bg-green-50/30' : ''}`}>
+    <Card className={`border-primary/20 ${status === 'active' ? 'bg-green-50/30' : ''}`}>
       <CardHeader>
         <CardTitle className="text-sm flex items-center gap-2">
-          {subscribed ? (
+          {status === 'active' ? (
             <><Bell className="w-4 h-4 text-green-600" /> اعلان‌های Push فعال است</>
           ) : (
             <><BellOff className="w-4 h-4 text-muted-foreground" /> اعلان‌های Push</>
@@ -151,18 +141,28 @@ export function PushNotificationManager({ providerId }: { providerId: string }) 
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="text-xs text-muted-foreground">
-          {subscribed
-            ? '✅ وقتی درخواست جدیدی برای شما ارسال می‌شود، حتی اگر اپ باز نباشد، یک اعلان روی صفحه‌ی موبایل شما نمایش داده می‌شود.'
+          {status === 'active'
+            ? 'وقتی درخواست جدیدی برای شما ارسال می‌شود، حتی اگر اپ باز نباشد، یک اعلان روی صفحه‌ی موبایل شما نمایش داده می‌شود.'
             : 'با فعال‌سازی این قابلیت، وقتی درخواست جدیدی منطبق با تخصص و محله‌ی شما ثبت شود، یک اعلان روی صفحه‌ی موبایل/مرورگر شما نمایش داده می‌شود — حتی اگر اپ باز نباشد.'}
         </div>
 
-        {permission === 'denied' && !subscribed && (
+        {permission === 'denied' && status !== 'active' && (
           <div className="text-xs text-red-600 bg-red-50 rounded p-2">
-            ⚠️ شما اجازه‌ی اعلان را رد کرده‌اید. برای فعال‌سازی، در تنظیمات مرورگر → Site Settings → Notifications → Allow را انتخاب کنید.
+            شما اجازه‌ی اعلان را رد کرده‌اید. برای فعال‌سازی، در تنظیمات مرورگر → Site Settings → Notifications → Allow را انتخاب کنید.
           </div>
         )}
 
-        {subscribed ? (
+        {serverWarning && status !== 'active' && (
+          <div className="flex items-start gap-2 text-xs text-amber-700 bg-amber-50 rounded p-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="flex-1">{serverWarning}</div>
+            <Button size="sm" variant="ghost" className="h-6 px-2" onClick={handleRetry} disabled={loading}>
+              {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+            </Button>
+          </div>
+        )}
+
+        {status === 'active' ? (
           <Button
             onClick={handleUnsubscribe}
             disabled={loading}
@@ -187,7 +187,7 @@ export function PushNotificationManager({ providerId }: { providerId: string }) 
         )}
 
         {/* Test button — فقط وقتی فعال است */}
-        {subscribed && (
+        {status === 'active' && (
           <Button
             onClick={async () => {
               try {
@@ -196,10 +196,10 @@ export function PushNotificationManager({ providerId }: { providerId: string }) 
                   credentials: 'include',
                 })
                 const data = await res.json()
-                if (data.ok) {
+                if (res.ok && data.ok) {
                   toast.success(data.message)
                 } else {
-                  toast.error(data.error)
+                  toast.error(data.error || 'خطا در ارسال اعلان تستی')
                 }
               } catch {
                 toast.error('خطا در ارسال اعلان تستی')
@@ -214,25 +214,13 @@ export function PushNotificationManager({ providerId }: { providerId: string }) 
           </Button>
         )}
 
-        {subscribed && (
+        {status === 'active' && (
           <div className="text-xs flex items-center gap-1 text-green-600">
             <CheckCircle2 className="w-3 h-3" />
-            اعلان‌ها فعال هستند. می‌توانید با کلیک روی اعلان، مستقیماً وارد اپ شوید.
+            اشتراک این دستگاه در سرور ثبت شده است.
           </div>
         )}
       </CardContent>
     </Card>
   )
-}
-
-// Convert base64 URL to Uint8Array for VAPID key
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
-  const rawData = atob(base64)
-  const outputArray = new Uint8Array(rawData.length)
-  for (let i = 0; i < rawData.length; ++i) {
-    outputArray[i] = rawData.charCodeAt(i)
-  }
-  return outputArray
 }

@@ -40,7 +40,7 @@ model Provider {
   province        String
   city            String
   region          String?
-  // سرویس‌دهی در چند محله — به‌صورت JSON array مثلاً: '["ولعصر","جردن"]'
+  // سرویس‌دهی در چند محله — به‌صورت JSON array مثلاً '["ولعصر","جردن"]'
   servedNeighborhoods String?
   // Status: PENDING (waiting admin approval), APPROVED, REJECTED
   status          ProviderStatus @default(PENDING)
@@ -181,7 +181,7 @@ model WorkingHours {
   providerId  String
   dayOfWeek   Int      // 0=شنبه، 1=یکشنبه، ... 6=جمعه
   fromHour    Int      // 0-23
-  toHour      Int      // 1-24
+  toHour    Int      // 1-24
   // اگه همه روزها فعال نیست، برای درخواست‌های اورژانسی نادیده گرفته میشه
   isActive    Boolean  @default(true)
 
@@ -190,12 +190,38 @@ model WorkingHours {
   @@index([providerId, dayOfWeek])
 }
 
-// ===== Service Request (from requester, no registration needed) =====
+// ===== Requester (درخواست‌کننده‌ی خدمات) =====
+// حساب کاربری درخواست‌کنندگان — پیش از ثبت درخواست باید حساب بسازند
+model Requester {
+  id          String   @id @default(cuid())
+  firstName   String
+  lastName    String
+  // شماره موبایل — شناسه‌ی ورود (یکتا)
+  phone       String   @unique
+  // کد ملی (یکتا) — برای بازیابی رمز عبور
+  nationalId  String   @unique
+  password    String
+  // بازیابی رمز عبور با کد یک‌بارمصرف (OTP)
+  // فقط hash کد ذخیره می‌شود، نه خود کد
+  resetOtpHash      String?
+  resetOtpExpiresAt DateTime?
+  resetOtpAttempts  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  requests    ServiceRequest[]
+
+  @@index([phone])
+}
+
+// ===== Service Request (از طرف حساب کاربری درخواست‌کننده) =====
 model ServiceRequest {
   id            String   @id @default(cuid())
-  // Anonymous requester info
+  // اطلاعات تماس (برای درخواست‌های قدیمیِ پیش از حساب کاربری هم نگه داشته می‌شود)
   requesterName String
   requesterPhone String
+  // حساب کاربری درخواست‌کننده — برای درخواست‌های جدید همیشه پر است
+  requesterId   String?
   // Service details
   serviceType   ServiceType
   province      String
@@ -218,10 +244,11 @@ model ServiceRequest {
   expiresAt     DateTime
   completedAt   DateTime?
   selectedProviderId String?
-  // Token for anonymous requester to access their request (chat etc.)
+  // Token for requester to access their request (chat etc.) — همچنان تولید و استفاده می‌شود
   requesterToken String @unique @default(cuid())
 
   // Relations
+  requester      Requester? @relation(fields: [requesterId], references: [id])
   proposals     Proposal[]
   chat          Chat?
   selectedProvider Provider? @relation(fields: [selectedProviderId], references: [id])
@@ -232,6 +259,7 @@ model ServiceRequest {
   @@index([status])
   @@index([expiresAt])
   @@index([isEmergency])
+  @@index([requesterId])
 }
 
 // Record of which providers received/were notified about a request
@@ -302,8 +330,8 @@ model ChatMessage {
   attachmentUrl String?   // برای تصاویر
   latitude     Float?
   longitude    Float?
-  createdAt   DateTime @default(now())
-  readAt      DateTime?
+  createdAt    DateTime @default(now())
+  readAt       DateTime?
 
   chat        Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
 
@@ -412,7 +440,7 @@ enum DocumentType {
   NURSING_DEGREE     // مدرک کارشناسی پرستاری
   PROFESSIONAL_COMPETENCY // صلاحیت حرفه‌ای
   NURSING_CARD       // کارت نظام پرستاری
-  CAREGIVER_CERT     // مدرک کمک‌پرستاری یک‌ساله
+  CAREGIVER_CERT     // مدرک کمک‌پرستاری یکساله
   WOUND_CERT         // مدرک کارشناس زخم
   MASSAGE_CERT       // مدرک مهارتی ماساژ
   PHYSIO_CERT        // مدرک فیزیوتراپی

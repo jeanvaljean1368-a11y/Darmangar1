@@ -71,21 +71,62 @@ self.addEventListener('notificationclick', (event) => {
 
   if (event.action === 'close') return
 
-  const urlToOpen = event.notification.data?.url || '/'
+  const targetUrl = new URL(event.notification.data?.url || '/', self.location.origin).href
 
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // If app is already open, focus it
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      // اگر اپ باز است، همان تب را فوکوس کن (و در صورت لزوم به آدرس اعلان ببر)
       for (const client of clientList) {
-        if (client.url.includes(urlToOpen) && 'focus' in client) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          if ('navigate' in client && client.url !== targetUrl) {
+            try {
+              await client.navigate(targetUrl)
+            } catch {
+              // برخی مرورگرها navigate را اجازه نمی‌دهند — فقط فوکوس کافی است
+            }
+          }
           return client.focus()
         }
       }
-      // Otherwise open new window
+      // در غیر این صورت پنجره‌ی جدید باز کن
       if (clients.openWindow) {
-        return clients.openWindow(urlToOpen)
+        return clients.openWindow(targetUrl)
       }
     })
+  )
+})
+
+// === بازیابی خودکار اشتراک ===
+// وقتی push service اشتراک را تغییر می‌دهد (چرخش کلید یا انقضا)، بدون دخالت
+// کاربر اشتراک جدید ساخته و در سرور ثبت می‌شود تا اعلان‌ها قطع نشوند.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const res = await fetch('/api/push/vapid-public-key', { credentials: 'include' })
+        if (!res.ok) return
+        const { publicKey } = await res.json()
+        if (!publicKey) return
+
+        const subscription = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        })
+
+        const subJSON = subscription.toJSON()
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            endpoint: subJSON.endpoint,
+            keys: subJSON.keys,
+          }),
+        })
+      } catch (e) {
+        console.error('pushsubscriptionchange error:', e)
+      }
+    })()
   )
 })
 
@@ -117,3 +158,15 @@ self.addEventListener('fetch', (event) => {
       .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
   )
 })
+
+// تبدیل کلید عمومی VAPID (base64url) به Uint8Array — برای pushsubscriptionchange
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const rawData = atob(base64)
+  const outputArray = new Uint8Array(rawData.length)
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i)
+  }
+  return outputArray
+}

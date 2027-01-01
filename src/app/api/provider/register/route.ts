@@ -4,7 +4,7 @@
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 import { hashPassword, signProviderToken } from '@/lib/auth'
-import { ok, bad, setCookieHeader, isValidNationalId, toEnglishDigits } from '@/lib/http'
+import { ok, bad, setCookieHeader, isValidNationalId, isValidPhone, toEnglishDigits } from '@/lib/http'
 import { saveFile, validateFile } from '@/lib/upload'
 import { REQUIRED_DOCUMENTS, FREE_PROPOSAL_LIMIT, FREE_PROPOSAL_WITH_REFERRAL, DOCUMENT_LABELS } from '@/lib/constants'
 import { ServiceType, DocumentType } from '@prisma/client'
@@ -19,6 +19,7 @@ export async function POST(request: NextRequest) {
     const firstName = (formData.get('firstName') as string)?.trim()
     const lastName = (formData.get('lastName') as string)?.trim()
     const nationalId = toEnglishDigits((formData.get('nationalId') as string)?.trim() || '')
+    const phone = toEnglishDigits((formData.get('phone') as string)?.trim() || '')
     const username = (formData.get('username') as string)?.trim().toLowerCase()
     const password = (formData.get('password') as string)?.trim()
     const serviceType = (formData.get('serviceType') as string)?.trim() as ServiceType
@@ -40,6 +41,7 @@ export async function POST(request: NextRequest) {
     // Validate required fields
     if (!firstName || !lastName) return bad('نام و نام خانوادگی الزامی است')
     if (!nationalId || !isValidNationalId(nationalId)) return bad('کد ملی معتبر نیست')
+    if (!phone || !isValidPhone(phone)) return bad('شماره موبایل معتبر نیست (مثال: 09121234567)')
     if (!username || username.length < 4) return bad('نام کاربری باید حداقل ۴ کاراکتر باشد')
     if (!password || password.length < 6) return bad('رمز عبور باید حداقل ۶ کاراکتر باشد')
     if (!serviceType || !['NURSING', 'CAREGIVER', 'WOUND_SPECIALIST', 'MASSAGE', 'PHYSIOTHERAPY'].includes(serviceType)) {
@@ -55,11 +57,13 @@ export async function POST(request: NextRequest) {
         OR: [
           { username },
           { nationalId },
+          { phone },
         ],
       },
     })
     if (existingUser) {
       if (existingUser.username === username) return bad('این نام کاربری قبلاً ثبت شده')
+      if (existingUser.phone === phone) return bad('این شماره موبایل قبلاً ثبت شده')
       return bad('این کد ملی قبلاً ثبت شده')
     }
 
@@ -126,6 +130,7 @@ export async function POST(request: NextRequest) {
       data: {
         firstName,
         lastName,
+        phone,
         nationalId,
         username,
         password: hashedPassword,
@@ -163,6 +168,7 @@ export async function POST(request: NextRequest) {
         username: provider.username,
         firstName: provider.firstName,
         lastName: provider.lastName,
+        phone: provider.phone,
         serviceType: provider.serviceType,
         status: provider.status,
         freeProposalCount: provider.freeProposalCount,

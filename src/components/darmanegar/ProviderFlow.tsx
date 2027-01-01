@@ -202,6 +202,92 @@ function ProviderLogin({ onBack, onLoggedIn, onRegisterClick }: {
   const [loading, setLoading] = useState(false)
   const [autoLoggingIn, setAutoLoggingIn] = useState(false)
 
+  // نمای فعلی: ورود | بازیابی رمز | تعیین رمز جدید پس از ورود با رمز موقت
+  const [view, setView] = useState<'login' | 'forgot' | 'must-change'>('login')
+
+  // ===== بازیابی رمز عبور (شماره موبایل + کد ملی ← رمز موقت پیامکی) =====
+  const [forgotPhone, setForgotPhone] = useState('')
+  const [forgotNationalId, setForgotNationalId] = useState('')
+  const [forgotLoading, setForgotLoading] = useState(false)
+  const [forgotDone, setForgotDone] = useState(false)
+  const [forgotMessage, setForgotMessage] = useState('')
+  // رمز موقت فقط در حالت توسعه (پیامک mock) برگردانده می‌شود تا جریان قابل تست باشد
+  const [forgotTempPassword, setForgotTempPassword] = useState<string | null>(null)
+
+  const handleForgotPassword = async () => {
+    const phone = toEnglishDigits(forgotPhone.trim())
+    const nationalId = toEnglishDigits(forgotNationalId.trim())
+    if (!phone || !nationalId) return toast.error('شماره موبایل و کد ملی را وارد کنید')
+    if (!/^09\d{9}$/.test(phone)) return toast.error('شماره موبایل معتبر نیست (مثال: 09121234567)')
+    if (!/^\d{10}$/.test(nationalId)) return toast.error('کد ملی باید ۱۰ رقم باشد')
+    setForgotLoading(true)
+    try {
+      const res = await fetch('/api/provider/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, nationalId }),
+      })
+      const data = await res.json()
+      if (data.error) {
+        toast.error(data.error)
+        return
+      }
+      setForgotDone(true)
+      setForgotMessage(data.message || 'رمز موقت برای شماره موبایل شما پیامک شد')
+      setForgotTempPassword(data.devTempPassword || null)
+      if (data.devTempPassword) toast.info(`رمز موقت (حالت توسعه): ${data.devTempPassword}`)
+    } catch {
+      toast.error('خطا در بازیابی رمز عبور')
+    } finally {
+      setForgotLoading(false)
+    }
+  }
+
+  // ===== تعیین رمز جدید پس از ورود با رمز موقت (mustChangePassword) =====
+  const [pendingProvider, setPendingProvider] = useState<ProviderData | null>(null)
+  const [cpCurrent, setCpCurrent] = useState('')
+  const [cpNew, setCpNew] = useState('')
+  const [cpConfirm, setCpConfirm] = useState('')
+  const [cpLoading, setCpLoading] = useState(false)
+
+  const handleChangePassword = async () => {
+    if (!cpCurrent || !cpNew || !cpConfirm) return toast.error('همه فیلدها را وارد کنید')
+    if (cpNew.length < 6) return toast.error('رمز جدید باید حداقل ۶ کاراکتر باشد')
+    if (cpNew !== cpConfirm) return toast.error('رمز جدید و تکرار آن یکسان نیستند')
+    setCpLoading(true)
+    try {
+      const res = await fetch('/api/provider/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ currentPassword: cpCurrent, newPassword: cpNew, confirmPassword: cpConfirm }),
+      })
+      const data = await res.json()
+      if (data.error) {
+        toast.error(data.error)
+        return
+      }
+      toast.success('رمز عبور با موفقیت تغییر کرد')
+      if (pendingProvider) {
+        setPendingProvider(null)
+        onLoggedIn(pendingProvider)
+      }
+    } catch {
+      toast.error('خطا در تغییر رمز عبور')
+    } finally {
+      setCpLoading(false)
+    }
+  }
+
+  // انصراف از تعیین رمز جدید = خروج از حساب (session با رمز موقت باز است)
+  const handleCancelMustChange = async () => {
+    try { await fetch('/api/provider/logout', { method: 'POST', credentials: 'include' }) } catch {}
+    setPendingProvider(null)
+    setCpCurrent(''); setCpNew(''); setCpConfirm('')
+    setPassword('')
+    setView('login')
+  }
+
   // Load saved credentials on mount
   useEffect(() => {
     try {
@@ -224,6 +310,16 @@ function ProviderLogin({ onBack, onLoggedIn, onRegisterClick }: {
             .then((res) => res.json())
             .then((d) => {
               if (d.ok && d.provider) {
+                // ورود با رمز موقت (بازیابی) — تعیین رمز جدید الزامی است
+                if (d.provider.mustChangePassword) {
+                  localStorage.removeItem('darmanegar_saved_login')
+                  setRememberMe(false)
+                  setPendingProvider(d.provider)
+                  setCpCurrent(decodedPassword)
+                  setAutoLoggingIn(false)
+                  setView('must-change')
+                  return
+                }
                 toast.success(`خوش آمدید، ${d.provider.firstName}`)
                 onLoggedIn(d.provider)
               } else {
@@ -253,6 +349,14 @@ function ProviderLogin({ onBack, onLoggedIn, onRegisterClick }: {
       const data = await res.json()
       if (data.error) {
         toast.error(data.error)
+        return
+      }
+      // ورود با رمز موقت (بازیابی) — تعیین رمز جدید الزامی است؛ ذخیره‌سازی رمز موقت بی‌معناست
+      if (data.provider?.mustChangePassword) {
+        localStorage.removeItem('darmanegar_saved_login')
+        setPendingProvider(data.provider)
+        setCpCurrent(password)
+        setView('must-change')
         return
       }
       // Save credentials if remember me is checked
@@ -288,7 +392,150 @@ function ProviderLogin({ onBack, onLoggedIn, onRegisterClick }: {
         </div>
       </header>
       <main className="flex-1 max-w-md mx-auto w-full px-4 py-6">
-        {autoLoggingIn ? (
+        {/* ===== نمای بازیابی رمز عبور ===== */}
+        {view === 'forgot' ? (
+          <Card className="border-primary/20">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-primary" />
+                بازیابی رمز عبور
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {forgotDone ? (
+                <>
+                  <div className="bg-primary/5 border border-primary/20 rounded-lg p-3 text-xs text-muted-foreground flex items-start gap-2">
+                    <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                    <div>
+                      {forgotMessage}
+                      {forgotTempPassword && (
+                        <>
+                          {' '}رمز موقت (حالت توسعه): <span dir="ltr" className="font-bold text-primary">{forgotTempPassword}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-lg p-3 text-xs text-muted-foreground">
+                    با رمز موقت وارد شوید؛ سیستم بلافاصله تعیین رمز جدید را از شما می‌خواهد.
+                  </div>
+                  <Button
+                    onClick={() => { setView('login'); setUsername(''); setPassword('') }}
+                    className="w-full bg-teal-gradient"
+                    size="lg"
+                  >
+                    بازگشت به ورود
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <div className="bg-primary/5 border border-primary/20 rounded-lg p-3 text-xs text-muted-foreground">
+                    شماره موبایل و کد ملی ثبت‌شده در ثبت‌نام را وارد کنید. در صورت تطابق، یک رمز موقت یک‌بارمصرف برای شماره شما پیامک می‌شود.
+                  </div>
+                  <div>
+                    <Label>شماره موبایل</Label>
+                    <Input
+                      value={forgotPhone}
+                      onChange={(e) => setForgotPhone(e.target.value)}
+                      placeholder="09121234567"
+                      inputMode="numeric"
+                      dir="ltr"
+                      className="text-right"
+                    />
+                  </div>
+                  <div>
+                    <Label>کد ملی</Label>
+                    <Input
+                      value={forgotNationalId}
+                      onChange={(e) => setForgotNationalId(e.target.value)}
+                      placeholder="کد ملی ۱۰ رقمی"
+                      inputMode="numeric"
+                      dir="ltr"
+                      className="text-right"
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleForgotPassword() }}
+                    />
+                  </div>
+                  <Button
+                    onClick={handleForgotPassword}
+                    disabled={forgotLoading}
+                    className="w-full bg-teal-gradient"
+                    size="lg"
+                  >
+                    {forgotLoading ? <><Loader2 className="w-4 h-4 ml-2 animate-spin" /> در حال ارسال...</> : 'ارسال رمز موقت'}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setView('login')}
+                    className="text-sm text-primary hover:underline w-full text-center"
+                  >
+                    بازگشت به ورود
+                  </button>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        ) : view === 'must-change' && pendingProvider ? (
+        /* ===== نمای تعیین رمز جدید پس از ورود با رمز موقت ===== */
+          <Card className="border-primary/20">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-primary" />
+                تعیین رمز عبور جدید
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-lg p-3 text-xs text-muted-foreground">
+                شما با رمز موقت وارد شده‌اید. برای ادامه و حفظ امنیت حساب، یک رمز عبور جدید تعیین کنید.
+              </div>
+              <div>
+                <Label>رمز فعلی (رمز موقت)</Label>
+                <Input
+                  type="password"
+                  value={cpCurrent}
+                  onChange={(e) => setCpCurrent(e.target.value)}
+                  dir="ltr"
+                  className="text-right"
+                />
+              </div>
+              <div>
+                <Label>رمز عبور جدید</Label>
+                <Input
+                  type="password"
+                  value={cpNew}
+                  onChange={(e) => setCpNew(e.target.value)}
+                  placeholder="حداقل ۶ کاراکتر"
+                  dir="ltr"
+                  className="text-right"
+                />
+              </div>
+              <div>
+                <Label>تکرار رمز جدید</Label>
+                <Input
+                  type="password"
+                  value={cpConfirm}
+                  onChange={(e) => setCpConfirm(e.target.value)}
+                  dir="ltr"
+                  className="text-right"
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleChangePassword() }}
+                />
+              </div>
+              <Button
+                onClick={handleChangePassword}
+                disabled={cpLoading}
+                className="w-full bg-teal-gradient"
+                size="lg"
+              >
+                {cpLoading ? <><Loader2 className="w-4 h-4 ml-2 animate-spin" /> در حال ذخیره...</> : 'ثبت رمز جدید'}
+              </Button>
+              <button
+                type="button"
+                onClick={handleCancelMustChange}
+                className="text-sm text-muted-foreground hover:underline w-full text-center"
+              >
+                انصراف و خروج از حساب
+              </button>
+            </CardContent>
+          </Card>
+        ) : autoLoggingIn ? (
           <Card className="border-primary/20">
             <CardContent className="pt-8 pb-8 text-center">
               <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-primary" />
@@ -347,6 +594,14 @@ function ProviderLogin({ onBack, onLoggedIn, onRegisterClick }: {
             >
               {loading ? <><Loader2 className="w-4 h-4 ml-2 animate-spin" /> در حال ورود...</> : 'ورود'}
             </Button>
+            {/* بازیابی رمز عبور */}
+            <button
+              type="button"
+              onClick={() => { setForgotDone(false); setForgotTempPassword(null); setView('forgot') }}
+              className="text-sm text-primary hover:underline w-full text-center"
+            >
+              رمز عبور را فراموش کرده‌اید؟
+            </button>
             <Separator />
             <div className="text-center text-sm text-muted-foreground">
               هنوز حساب کاربری ندارید؟

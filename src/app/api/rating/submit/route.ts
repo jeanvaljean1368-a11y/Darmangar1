@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 import { ok, bad, notFound } from '@/lib/http'
 import { notifyNewRating } from '@/lib/notification'
+import { getRequesterFromRequest } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,9 @@ export async function POST(request: NextRequest) {
     const stars = Number(body.stars)
     const comment = body.comment?.trim() || null
 
-    if (!requestId || !requesterToken) return bad('requestId و requesterToken الزامی است')
+    // مجاز: session حساب کاربری یا توکن درخواست
+    const requesterSession = await getRequesterFromRequest(request)
+    if (!requestId || (!requesterToken && !requesterSession)) return bad('requestId و احراز هویت الزامی است')
     if (!stars || stars < 1 || stars > 5) return bad('امتیاز باید بین ۱ تا ۵ باشد')
     if (comment && comment.length > 500) return bad('نظر نباید بیشتر از ۵۰۰ کاراکتر باشد')
 
@@ -26,7 +29,9 @@ export async function POST(request: NextRequest) {
       },
     })
     if (!serviceRequest) return notFound('درخواست یافت نشد')
-    if (serviceRequest.requesterToken !== requesterToken) return bad('دسترسی غیرمجاز', 403)
+    const sessionAuthorized = !!(requesterSession && serviceRequest.requesterId && requesterSession.id === serviceRequest.requesterId)
+    const tokenAuthorized = !!(requesterToken && requesterToken === serviceRequest.requesterToken)
+    if (!sessionAuthorized && !tokenAuthorized) return bad('دسترسی غیرمجاز', 403)
     if (!serviceRequest.selectedProviderId) return bad('هنوز ارائه‌دهنده‌ای انتخاب نشده است')
     if (serviceRequest.status !== 'COMPLETED' && serviceRequest.chat?.serviceStatus !== 'COMPLETED') {
       return bad('امتیازدهی فقط پس از تکمیل خدمت ممکن است')

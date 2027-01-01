@@ -1,7 +1,7 @@
 // GET /api/chat/[chatId]/messages — list messages in a chat
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
-import { getProviderFromRequest } from '@/lib/auth'
+import { getProviderFromRequest, getRequesterFromRequest } from '@/lib/auth'
 import { ok, unauthorized, bad, notFound } from '@/lib/http'
 
 export const runtime = 'nodejs'
@@ -11,6 +11,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { chatId } = await params
   const url = new URL(request.url)
   const requesterToken = url.searchParams.get('t')
+  const requesterSession = await getRequesterFromRequest(request)
 
   const chat = await db.chat.findUnique({
     where: { id: chatId },
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           requesterName: true,
           requesterPhone: true,
           requesterToken: true,
+          requesterId: true,
           address: true,
         },
       },
@@ -55,7 +57,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (provider && provider.id === chat.providerId) {
     isProvider = true
   } else if (requesterToken && requesterToken === chat.request.requesterToken) {
-    // requester authorized
+    // requester authorized (legacy token)
+  } else if (requesterSession && chat.request.requesterId && requesterSession.id === chat.request.requesterId) {
+    // requester authorized (حساب کاربری)
   } else {
     return unauthorized('دسترسی غیرمجاز')
   }

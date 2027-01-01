@@ -1,7 +1,7 @@
 // POST /api/chat/[chatId]/send — send a message in chat
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
-import { getProviderFromRequest } from '@/lib/auth'
+import { getProviderFromRequest, getRequesterFromRequest } from '@/lib/auth'
 import { ok, unauthorized, bad, notFound } from '@/lib/http'
 import { getSocket } from '@/lib/ws-client'
 import type { MessageSender } from '@prisma/client'
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const chat = await db.chat.findUnique({
       where: { id: chatId },
       include: {
-        request: { select: { id: true, requesterToken: true, status: true } },
+        request: { select: { id: true, requesterToken: true, requesterId: true, status: true } },
       },
     })
 
@@ -31,9 +31,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Determine sender
     let sender: MessageSender
     const provider = await getProviderFromRequest(request)
+    const requesterSession = await getRequesterFromRequest(request)
     if (provider && provider.id === chat.providerId) {
       sender = 'PROVIDER'
     } else if (requesterToken && requesterToken === chat.request.requesterToken) {
+      sender = 'REQUESTER'
+    } else if (requesterSession && chat.request.requesterId && requesterSession.id === chat.request.requesterId) {
       sender = 'REQUESTER'
     } else {
       return unauthorized('دسترسی غیرمجاز')

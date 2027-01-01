@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { ok, bad, notFound } from '@/lib/http'
 import { closeRequestBroadcast } from '@/lib/ws-broadcast'
 import { notifyRequestSelected } from '@/lib/notification'
+import { getRequesterFromRequest } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const proposalId = body.proposalId
     const requesterToken = body.requesterToken
 
-    if (!proposalId || !requesterToken) return bad('proposalId و requesterToken الزامی است')
+    // مجاز: session حساب کاربری یا توکن درخواست
+    const requesterSession = await getRequesterFromRequest(request)
+    if (!proposalId) return bad('proposalId الزامی است')
+    if (!requesterToken && !requesterSession) return bad('احراز هویت الزامی است')
 
     const serviceRequest = await db.serviceRequest.findUnique({
       where: { id },
@@ -25,7 +29,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     })
 
     if (!serviceRequest) return notFound('درخواست یافت نشد')
-    if (serviceRequest.requesterToken !== requesterToken) return bad('دسترسی غیرمجاز', 403)
+    const sessionAuthorized = !!(requesterSession && serviceRequest.requesterId && requesterSession.id === serviceRequest.requesterId)
+    const tokenAuthorized = !!(requesterToken && requesterToken === serviceRequest.requesterToken)
+    if (!sessionAuthorized && !tokenAuthorized) return bad('دسترسی غیرمجاز', 403)
     if (serviceRequest.status !== 'ACTIVE') return bad('این درخواست در حال حاضر قابل انتخاب نیست')
 
     const proposal = serviceRequest.proposals.find((p) => p.id === proposalId)

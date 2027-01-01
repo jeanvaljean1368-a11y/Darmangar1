@@ -1,7 +1,8 @@
 // POST /api/request/create
-// Requester creates a new service request (no registration needed)
+// ثبت درخواست جدید خدمات — نیازمند حساب کاربری درخواست‌کننده (session معتبر)
+// شماره موبایل و شناسه‌ی درخواست‌کننده فقط از session سرور خوانده می‌شود.
 // درخواست فقط به ارائه‌دهندگانی که در محله انتخاب‌شده سرویس‌دهی دارند ارسال می‌شود
-// نوتیفیکیشن از طریق اپ (درون‌برنامه‌ای) به ارائه‌دهندگان ارسال می‌شود
+// نوتیفیکیشن از طریق اپ (درون‌برنامه‌ای + Push) به ارائه‌دهندگان ارسال می‌شود
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 import { ok, bad, isValidPhone, toEnglishDigits } from '@/lib/http'
@@ -16,15 +17,22 @@ import {
 import { ServiceType } from '@prisma/client'
 import { broadcastNewRequest } from '@/lib/ws-broadcast'
 import { createNotificationsBulk } from '@/lib/notification'
+import { getRequesterFromRequest } from '@/lib/auth'
+import { unauthorized } from '@/lib/http'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest) {
   try {
+    // ثبت درخواست فقط با حساب کاربری معتبر درخواست‌کننده ممکن است
+    const requester = await getRequesterFromRequest(request)
+    if (!requester) return unauthorized('برای ثبت درخواست، ابتدا وارد حساب کاربری خود شوید')
+
     const body = await request.json()
-    const requesterName = body.requesterName?.trim()
-    const requesterPhone = toEnglishDigits(body.requesterPhone?.trim() || '')
+    // نام روی درخواست: از فرم (پیش‌فرض نام حساب) — شماره موبایل همیشه از حساب
+    const requesterName = body.requesterName?.trim() || `${requester.firstName} ${requester.lastName}`.trim()
+    const requesterPhone = requester.phone
     const serviceType = body.serviceType as ServiceType
     const province = body.province?.trim()
     const city = body.city?.trim()
@@ -52,6 +60,7 @@ export async function POST(request: NextRequest) {
       data: {
         requesterName,
         requesterPhone,
+        requesterId: requester.id,
         serviceType,
         province,
         city,

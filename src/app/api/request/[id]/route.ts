@@ -2,6 +2,7 @@
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 import { ok, bad, notFound } from '@/lib/http'
+import { getRequesterFromRequest } from '@/lib/auth'
 import { MAX_PROPOSALS_PER_REQUEST } from '@/lib/constants'
 
 export const runtime = 'nodejs'
@@ -9,9 +10,10 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  // Optional requester token via query param for security
+  // درخواست‌کننده با session (حساب کاربری) یا توکن درخواست (legacy) مجاز می‌شود
   const url = new URL(request.url)
   const requesterToken = url.searchParams.get('t')
+  const requesterSession = await getRequesterFromRequest(request)
 
   const req = await db.serviceRequest.findUnique({
     where: { id },
@@ -45,7 +47,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   })
 
   if (!req) return notFound('درخواست یافت نشد')
-  if (requesterToken && requesterToken !== req.requesterToken) {
+  // مجاز: مالک درخواست با session حساب کاربری، یا با توکن درخواست
+  const sessionAuthorized = !!(requesterSession && req.requesterId && requesterSession.id === req.requesterId)
+  const tokenAuthorized = !!(requesterToken && requesterToken === req.requesterToken)
+  if (!sessionAuthorized && !tokenAuthorized) {
     return bad('دسترسی غیرمجاز', 403)
   }
 

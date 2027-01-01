@@ -1,7 +1,7 @@
 // POST /api/chat/[chatId]/complete — mark service as completed
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
-import { getProviderFromRequest } from '@/lib/auth'
+import { getProviderFromRequest, getRequesterFromRequest } from '@/lib/auth'
 import { ok, unauthorized, bad, notFound } from '@/lib/http'
 import { notifyServiceCompleted } from '@/lib/notification'
 
@@ -21,6 +21,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           select: {
             id: true,
             requesterToken: true,
+            requesterId: true,
             requesterName: true,
             requesterPhone: true,
             selectedProviderId: true,
@@ -45,9 +46,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Determine who is completing the service
     let completedBy: 'REQUESTER' | 'PROVIDER'
     const provider = await getProviderFromRequest(request)
+    const requesterSession = await getRequesterFromRequest(request)
     if (provider && provider.id === chat.providerId) {
       completedBy = 'PROVIDER'
     } else if (requesterToken && requesterToken === chat.request.requesterToken) {
+      completedBy = 'REQUESTER'
+    } else if (requesterSession && chat.request.requesterId && requesterSession.id === chat.request.requesterId) {
+      // مالک درخواست با حساب کاربری
       completedBy = 'REQUESTER'
     } else {
       return unauthorized('دسترسی غیرمجاز')

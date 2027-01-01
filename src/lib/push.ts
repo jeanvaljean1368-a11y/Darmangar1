@@ -35,6 +35,8 @@ export interface PushPayload {
   body: string
   tag?: string
   url?: string
+  /** نمایش اجباری اعلان سیستمی حتی وقتی اپ باز است (برای درخواست‌های اورژانسی) */
+  alwaysShow?: boolean
 }
 
 export interface PushResult {
@@ -116,6 +118,7 @@ export async function sendPushToProviders(
     body: payload.body,
     tag: payload.tag || 'darmanegar',
     url: payload.url || '/',
+    alwaysShow: payload.alwaysShow === true,
     icon: '/darmanegar-logo.png',
     badge: '/darmanegar-logo.png',
   })

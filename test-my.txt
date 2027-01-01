@@ -1,4 +1,0 @@
-// test file for input survival
-const [myRequests, setMyRequests] = useState(0)
-const [myRequestsLoading, setMyRequestsLoading] = useState(false)
-// end

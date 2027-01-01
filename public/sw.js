@@ -26,6 +26,12 @@ self.addEventListener('activate', (event) => {
 })
 
 // === Push notification handling ===
+// منطق «آنلاین بودن» ارائه‌دهنده:
+//  • اگر اپ روی همین دستگاه فعال (روی صفحه) باز باشد، اعلان درون‌برنامه‌ای
+//    (از طریق WebSocket) به‌صورت زنده نمایش داده می‌شود و اعلان سیستمی لازم نیست.
+//  • اگر اپ باز نباشد یا در پس‌زمینه باشد (ارائه‌دهنده آنلاین نیست)، اعلان
+//    سیستمی روی گوشی نمایش داده می‌شود تا ارائه‌دهنده از درخواست جدید باخبر شود.
+//  • درخواست‌های اورژانسی (alwaysShow) همیشه اعلان سیستمی می‌گیرند.
 self.addEventListener('push', (event) => {
   if (!event.data) return
 
@@ -36,32 +42,53 @@ self.addEventListener('push', (event) => {
     data = { title: 'درمانگر', body: event.data.text() }
   }
 
-  const options = {
-    body: data.body || 'شما یک اعلان جدید دارید',
-    icon: data.icon || '/darmanegar-logo.png',
-    badge: data.badge || '/darmanegar-logo.png',
-    tag: data.tag || 'darmanegar',
-    renotify: true,
-    data: {
-      url: data.url || '/',
-    },
-    // صدای اعلان + ویبره
-    silent: false, // اطمینان از اینکه صدا پخش بشه
-    vibrate: [300, 150, 300, 150, 300], // ویبره قوی‌تر
-    actions: [
-      {
-        action: 'open',
-        title: 'باز کردن',
-      },
-      {
-        action: 'close',
-        title: 'بستن',
-      },
-    ],
-  }
-
   event.waitUntil(
-    self.registration.showNotification(data.title || 'درمانگر', options)
+    (async () => {
+      // اگر اپ روی همین دستگاه در حال نمایش است و اعلان «اجباری» نیست،
+      // اعلان سیستمی را نشان نده (اعلان درون‌برنامه‌ی زنده کافی است)
+      if (!data.alwaysShow) {
+        try {
+          const clientList = await self.clients.matchAll({
+            type: 'window',
+            includeUncontrolled: true,
+          })
+          const isAppVisible = clientList.some(
+            (client) =>
+              client.url.startsWith(self.location.origin) &&
+              client.visibilityState === 'visible'
+          )
+          if (isAppVisible) return
+        } catch {
+          // در صورت خطا در بررسی، اعلان را نشان بده (اولویت با اطلاع‌رسانی است)
+        }
+      }
+
+      const options = {
+        body: data.body || 'شما یک اعلان جدید دارید',
+        icon: data.icon || '/darmanegar-logo.png',
+        badge: data.badge || '/darmanegar-logo.png',
+        tag: data.tag || 'darmanegar',
+        renotify: true,
+        data: {
+          url: data.url || '/',
+        },
+        // صدای اعلان + ویبره
+        silent: false, // اطمینان از اینکه صدا پخش بشه
+        vibrate: [300, 150, 300, 150, 300], // ویبره قوی‌تر
+        actions: [
+          {
+            action: 'open',
+            title: 'باز کردن',
+          },
+          {
+            action: 'close',
+            title: 'بستن',
+          },
+        ],
+      }
+
+      await self.registration.showNotification(data.title || 'درمانگر', options)
+    })()
   )
 })
 

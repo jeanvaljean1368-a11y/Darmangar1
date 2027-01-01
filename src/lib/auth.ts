@@ -17,6 +17,12 @@ export interface AdminTokenPayload {
   role: 'admin'
 }
 
+export interface RequesterTokenPayload {
+  requesterId: string
+  phone: string
+  role: 'requester'
+}
+
 // Hash password
 export async function hashPassword(password: string): Promise<string> {
   const salt = await bcrypt.genSalt(10)
@@ -38,17 +44,22 @@ export function signAdminToken(payload: AdminTokenPayload): string {
   return jwt.sign(payload, getJwtSecret(), { expiresIn: JWT_EXPIRES_IN })
 }
 
+// Generate JWT for requester (درخواست‌کننده‌ی خدمات)
+export function signRequesterToken(payload: RequesterTokenPayload): string {
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: JWT_EXPIRES_IN })
+}
+
 // Verify token
-export function verifyToken(token: string): ProviderTokenPayload | AdminTokenPayload | null {
+export function verifyToken(token: string): ProviderTokenPayload | AdminTokenPayload | RequesterTokenPayload | null {
   try {
-    return jwt.verify(token, getJwtSecret()) as ProviderTokenPayload | AdminTokenPayload
+    return jwt.verify(token, getJwtSecret()) as ProviderTokenPayload | AdminTokenPayload | RequesterTokenPayload
   } catch {
     return null
   }
 }
 
 // Get provider from request cookies/headers
-export async function getProviderFromRequest(request: Request): Promise<{ id: string; username: string } | null> {
+export async function getProviderFromRequest(request: Request): Promise<{ id: string; username: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' } | null> {
   const authHeader = request.headers.get('authorization')
   let token: string | undefined
 
@@ -71,7 +82,7 @@ export async function getProviderFromRequest(request: Request): Promise<{ id: st
     select: { id: true, username: true, status: true },
   })
   if (!provider) return null
-  return { id: provider.id, username: provider.username }
+  return { id: provider.id, username: provider.username, status: provider.status }
 }
 
 // Get admin from request
@@ -126,4 +137,36 @@ export async function ensureDefaultAdmin(): Promise<void> {
   } catch (e) {
     console.error('ensureDefaultAdmin error:', e)
   }
+}
+
+// Get requester (درخواست‌کننده) from request cookie/Authorization header
+// شناسه‌ی درخواست‌کننده فقط از session معتبر سرور خوانده می‌شود؛
+// به id ارسالی از سمت کاربر هرگز اعتماد نمی‌شود.
+export async function getRequesterFromRequest(request: Request): Promise<{
+  id: string
+  phone: string
+  firstName: string
+  lastName: string
+} | null> {
+  const authHeader = request.headers.get('authorization')
+  let token: string | undefined
+
+  if (authHeader?.startsWith('Bearer ')) {
+    token = authHeader.substring(7)
+  } else {
+    const cookieHeader = request.headers.get('cookie') || ''
+    const match = cookieHeader.match(/(?:^|;\s*)requester-token=([^;]+)/)
+    token = match?.[1]
+  }
+
+  if (!token) return null
+  const payload = verifyToken(token)
+  if (!payload || payload.role !== 'requester') return null
+
+  const requester = await db.requester.findUnique({
+    where: { id: payload.requesterId },
+    select: { id: true, phone: true, firstName: true, lastName: true },
+  })
+  if (!requester) return null
+  return requester
 }
